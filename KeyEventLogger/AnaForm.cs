@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
@@ -11,10 +12,16 @@ namespace KeyEventLogger
         private static readonly Color KayitRengiSoluk = Color.FromArgb(150, 30, 45);
 
         private readonly KayitYoneticisi kayitYoneticisi = new KayitYoneticisi();
+        private bool filtreAktif;
+        private TimeSpan filtreBaslangic;
+        private TimeSpan filtreBitis;
 
         public AnaForm()
         {
             InitializeComponent();
+
+            dtpBaslangic.Value = DateTime.Today;
+            dtpBitis.Value = DateTime.Today.AddDays(1).AddSeconds(-1);
 
             KeyDown += AnaForm_KeyDown;
             KeyUp += AnaForm_KeyUp;
@@ -24,6 +31,9 @@ namespace KeyEventLogger
             btnDurdur.Click += BtnDurdur_Click;
             btnTemizle.Click += BtnTemizle_Click;
             btnKaydet.Click += BtnKaydet_Click;
+            btnFiltrele.Click += BtnFiltrele_Click;
+            btnTumunuGoster.Click += BtnTumunuGoster_Click;
+            tmrSure.Tick += TmrSure_Tick;
             tmrYanip.Tick += TmrYanip_Tick;
 
             kayitYoneticisi.KayitEklendi += KayitYoneticisi_KayitEklendi;
@@ -65,7 +75,8 @@ namespace KeyEventLogger
         {
             kayitYoneticisi.Temizle();
             txtYazma.Clear();
-            lstKayitlar.Items.Clear();
+            ListeyiYenile();
+            IstatistikleriGuncelle();
             lblDurumCubugu.Text = "Kayıtlar temizlendi.";
             txtYazma.Focus();
         }
@@ -99,6 +110,33 @@ namespace KeyEventLogger
             }
         }
 
+        private void BtnFiltrele_Click(object sender, EventArgs e)
+        {
+            filtreBaslangic = dtpBaslangic.Value.TimeOfDay;
+            filtreBitis = dtpBitis.Value.TimeOfDay;
+
+            if (filtreBaslangic > filtreBitis)
+            {
+                MessageBox.Show("Başlangıç saati bitiş saatinden sonra olamaz.", "Uyarı",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            filtreAktif = true;
+            ListeyiYenile();
+        }
+
+        private void BtnTumunuGoster_Click(object sender, EventArgs e)
+        {
+            filtreAktif = false;
+            ListeyiYenile();
+        }
+
+        private void TmrSure_Tick(object sender, EventArgs e)
+        {
+            lblSure.Text = "Kayıt süresi: " + kayitYoneticisi.KayitSuresi.ToString(@"hh\:mm\:ss");
+        }
+
         private void TmrYanip_Tick(object sender, EventArgs e)
         {
             lblDurum.BackColor = lblDurum.BackColor == KayitRengi ? KayitRengiSoluk : KayitRengi;
@@ -106,8 +144,12 @@ namespace KeyEventLogger
 
         private void KayitYoneticisi_KayitEklendi(object sender, TusKaydi kayit)
         {
-            lstKayitlar.Items.Add(kayit);
-            lstKayitlar.TopIndex = lstKayitlar.Items.Count - 1;
+            if (!filtreAktif || KayitYoneticisi.ZamanAraligindaMi(kayit, filtreBaslangic, filtreBitis))
+            {
+                lstKayitlar.Items.Add(kayit);
+                lstKayitlar.TopIndex = lstKayitlar.Items.Count - 1;
+            }
+            IstatistikleriGuncelle();
             DurumCubugunuGuncelle();
         }
 
@@ -122,6 +164,7 @@ namespace KeyEventLogger
 
             btnBaslat.Enabled = !acik;
             btnDurdur.Enabled = acik;
+            tmrSure.Enabled = acik;
             tmrYanip.Enabled = acik;
 
             lblDurum.Text = acik ? "● KAYIT AÇIK" : "■ KAYIT KAPALI";
@@ -130,10 +173,47 @@ namespace KeyEventLogger
             DurumCubugunuGuncelle();
         }
 
+        private void ListeyiYenile()
+        {
+            IEnumerable<TusKaydi> gosterilecek = filtreAktif
+                ? kayitYoneticisi.Filtrele(filtreBaslangic, filtreBitis)
+                : (IEnumerable<TusKaydi>)kayitYoneticisi.Kayitlar;
+
+            lstKayitlar.BeginUpdate();
+            lstKayitlar.Items.Clear();
+            foreach (TusKaydi kayit in gosterilecek)
+                lstKayitlar.Items.Add(kayit);
+            lstKayitlar.EndUpdate();
+
+            if (lstKayitlar.Items.Count > 0)
+                lstKayitlar.TopIndex = lstKayitlar.Items.Count - 1;
+
+            DurumCubugunuGuncelle();
+        }
+
+        private void IstatistikleriGuncelle()
+        {
+            lblToplam.Text = "Toplam tuş: " + kayitYoneticisi.ToplamTus;
+            lblSure.Text = "Kayıt süresi: " + kayitYoneticisi.KayitSuresi.ToString(@"hh\:mm\:ss");
+
+            lstEnSik.BeginUpdate();
+            lstEnSik.Items.Clear();
+            int sira = 1;
+            foreach (KeyValuePair<string, int> tus in kayitYoneticisi.EnSikTuslar(5))
+            {
+                lstEnSik.Items.Add(string.Format("{0}. {1,-10} {2,3} kez", sira, tus.Key, tus.Value));
+                sira++;
+            }
+            lstEnSik.EndUpdate();
+        }
+
         private void DurumCubugunuGuncelle()
         {
             string durum = kayitYoneticisi.KayitAcik ? "Kayıt yapılıyor" : "Kayıt durduruldu";
-            lblDurumCubugu.Text = string.Format("{0}  |  Listede {1} kayıt var", durum, lstKayitlar.Items.Count);
+            string filtre = filtreAktif
+                ? string.Format("  |  Filtre: {0:hh\\:mm\\:ss} - {1:hh\\:mm\\:ss}", filtreBaslangic, filtreBitis)
+                : "";
+            lblDurumCubugu.Text = string.Format("{0}  |  Listede {1} kayıt var{2}", durum, lstKayitlar.Items.Count, filtre);
         }
     }
 }
