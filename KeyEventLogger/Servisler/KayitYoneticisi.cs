@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace KeyEventLogger
 {
@@ -15,6 +16,11 @@ namespace KeyEventLogger
         public IReadOnlyList<TusKaydi> Kayitlar
         {
             get { return kayitlar; }
+        }
+
+        public int ToplamTus
+        {
+            get { return kayitlar.Count(k => k.Olay == OlayTuru.KeyDown); }
         }
 
         public void Baslat()
